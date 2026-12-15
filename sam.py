@@ -219,8 +219,14 @@ def _is_wake_match(heard: str) -> bool:
     wake = re.sub(r"[^a-z\s]", "", WAKE_WORD.lower()).strip()
     if wake in low:
         return True
-    variants = {"hey sam", "hey sum", "hey some", "a sam", "hi sam", "hey san", "hey s.a.m"}
-    return any(v in low for v in variants)
+    variants = {
+        "hey sam", "hey sum", "hey some", "a sam", "hi sam",
+        "hey san", "hey s.a.m", "sheesham", "fashion", "hey fam", "hey slam"
+    }
+    if any(v in low for v in variants):
+        return True
+    words = low.split()
+    return any(w.endswith("sam") or w.endswith("sham") for w in words)
 
 
 def ask_ollama_chat(user_text: str, low_power: bool = False) -> str:
@@ -315,7 +321,7 @@ def handle_command(raw_text: str) -> str:
     if "riddle" in low:
         return get_riddle()
     if "mood" in low:
-        return f"Checking in, {honorific}â€”how are spirits holding up today? I am operating at steady efficiency."
+        return f"Checking in, {honorific}Ã¢â‚¬â€how are spirits holding up today? I am operating at steady efficiency."
     if "what did we talk about" in low or "last chat" in low or "memory" in low:
         return f"Recent memory, {honorific}: {last_topic_summary()}"
     if low.startswith("find file ") or low.startswith("search vault ") or ("file " in low and "find" in low):
@@ -345,7 +351,7 @@ def assistant_loop() -> None:
     while True:
         try:
             if not active_session:
-                audio = record_fixed(seconds=2.6)
+                audio = record_fixed(seconds=3.2)
                 heard = transcribe_speech(audio, verbose=True)
                 if _is_wake_match(heard):
                     ok_voice, sim = verify_voice(audio)
