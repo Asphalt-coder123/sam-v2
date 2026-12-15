@@ -179,9 +179,10 @@ def record_fixed(seconds: float = 2.6, sr: int = 16000) -> np.ndarray:
     return np.squeeze(audio)
 
 
-def transcribe_speech(audio: np.ndarray, sr: int = 16000) -> str:
+def transcribe_speech(audio: np.ndarray, sr: int = 16000, verbose: bool = False) -> str:
     rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
-    if rms < max(MIC_THRESHOLD * 0.8, 0.006):
+    gate = max(MIC_THRESHOLD * 0.7, 0.0025)
+    if rms < gate:
         return ""
     try:
         import speech_recognition as sr_lib
@@ -194,11 +195,32 @@ def transcribe_speech(audio: np.ndarray, sr: int = 16000) -> str:
             wf.writeframes(pcm)
         buf.seek(0)
         rec = sr_lib.Recognizer()
+        rec.energy_threshold = 150
+        rec.dynamic_energy_threshold = False
         with sr_lib.AudioFile(buf) as source:
             data = rec.record(source)
-        return rec.recognize_google(data).strip()
-    except Exception:
+        text = rec.recognize_google(data).strip()
+        if verbose and text:
+            print(f"[HEARD] {text} (rms={rms:.5f})")
+        return text
+    except sr_lib.UnknownValueError:
+        if verbose:
+            print(f"[STANDBY] Speech unclear (rms={rms:.5f})")
         return ""
+    except Exception as exc:
+        print(f"[STT ERROR] {type(exc).__name__}: {exc}")
+        return ""
+
+
+def _is_wake_match(heard: str) -> bool:
+    low = re.sub(r"[^a-z\s]", "", heard.lower()).strip()
+    if not low:
+        return False
+    wake = re.sub(r"[^a-z\s]", "", WAKE_WORD.lower()).strip()
+    if wake in low:
+        return True
+    variants = {"hey sam", "hey sum", "hey some", "a sam", "hi sam", "hey san", "hey s.a.m"}
+    return any(v in low for v in variants)
 
 
 def ask_ollama_chat(user_text: str, low_power: bool = False) -> str:
@@ -293,7 +315,7 @@ def handle_command(raw_text: str) -> str:
     if "riddle" in low:
         return get_riddle()
     if "mood" in low:
-        return f"Checking in, {honorific}—how are spirits holding up today? I am operating at steady efficiency."
+        return f"Checking in, {honorific}â€”how are spirits holding up today? I am operating at steady efficiency."
     if "what did we talk about" in low or "last chat" in low or "memory" in low:
         return f"Recent memory, {honorific}: {last_topic_summary()}"
     if low.startswith("find file ") or low.startswith("search vault ") or ("file " in low and "find" in low):
@@ -324,8 +346,8 @@ def assistant_loop() -> None:
         try:
             if not active_session:
                 audio = record_fixed(seconds=2.6)
-                heard = transcribe_speech(audio)
-                if WAKE_WORD in heard.lower():
+                heard = transcribe_speech(audio, verbose=True)
+                if _is_wake_match(heard):
                     ok_voice, sim = verify_voice(audio)
                     if not ok_voice:
                         print(f"[VOICE LOCK] Rejected voice sample (similarity={sim}).")

@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 import os
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -18,7 +18,7 @@ THERMAL_WARN_C = float(os.getenv("SAM_THERMAL_WARN_C", "78.0"))
 THERMAL_CRITICAL_C = float(os.getenv("SAM_THERMAL_CRITICAL_C", "88.0"))
 
 DEFAULT_CITY = os.getenv("SAM_CITY", "Doha")
-MIC_THRESHOLD = float(os.getenv("SAM_MIC_THRESHOLD", "0.0110"))
+MIC_THRESHOLD = float(os.getenv("SAM_MIC_THRESHOLD", "0.0045"))
 WAKE_WORD = os.getenv("SAM_WAKE_WORD", "hey sam")
 
 HUD_HOST = "127.0.0.1"
