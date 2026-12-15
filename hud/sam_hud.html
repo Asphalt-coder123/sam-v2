@@ -1,0 +1,177 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>S.A.M. HUD Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#04080d;--panel:#09111b;--fg:#d8ecf6;--dim:#6f8794;--a:rgb(95,212,255);box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:'Rajdhani','Segoe UI',system-ui,sans-serif;font-weight:300;overflow:hidden}
+#app{display:grid;grid-template-columns:1.35fr 1fr;height:100%}
+#stage{position:relative;min-height:0;border-right:1px solid rgba(160,200,220,.14)}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}
+#name{font-weight:600;font-size:clamp(16px,2.4vw,22px);letter-spacing:.42em;margin-right:-.42em;color:var(--a);transition:color .6s}
+#label{font-size:clamp(12px,1.6vw,15px);color:var(--dim);margin-top:6px;letter-spacing:.14em}
+#cap{position:absolute;left:0;right:0;bottom:52px;text-align:center;font-size:clamp(14px,2vw,18px);padding:0 20px}
+#bar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;padding:10px 12px;background:rgba(4,8,13,.85)}
+.g{display:flex;gap:5px}
+button{font:inherit;font-weight:500;font-size:13px;color:var(--dim);background:none;border:1px solid rgba(160,200,220,.22);border-radius:999px;padding:4px 12px;cursor:pointer}
+button:hover{color:var(--fg)}
+button.on{color:var(--a);border-color:var(--a);background:rgba(120,190,230,.09)}
+#dash{padding:16px 18px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;background:var(--panel)}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.card{border:1px solid rgba(160,200,220,.16);border-radius:10px;padding:10px 12px;background:rgba(255,255,255,.02)}
+.k{font-size:12px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+.v{font-size:20px;font-weight:600;color:var(--a);margin-top:2px}
+.panel-box{border:1px solid rgba(160,200,220,.16);border-radius:10px;padding:10px 12px;background:rgba(255,255,255,.02)}
+.panel-box h3{margin:0 0 6px;font-size:13px;letter-spacing:.14em;color:var(--a);text-transform:uppercase}
+ul{margin:0;padding-left:18px;font-size:14px;color:var(--fg)}
+li{margin:3px 0}
+.row{display:flex;gap:6px;margin-top:6px}
+input{flex:1;background:rgba(0,0,0,.35);border:1px solid rgba(160,200,220,.24);border-radius:8px;padding:6px 10px;color:var(--fg);font:inherit}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="center"><div id="name">J.A.R.V.I.S.</div><div id="label">standing by</div></div>
+    <div id="cap"></div>
+    <div id="bar">
+      <div class="g" id="states">
+        <button data-s="idle" class="on">standby</button><button data-s="listen">listen</button><button data-s="think">think</button><button data-s="speak">speak</button>
+      </div>
+      <div class="g" id="personas">
+        <button data-p="jarvis" class="on">Jarvis</button><button data-p="friday">Friday</button>
+      </div>
+      <div class="g"><button id="auto" class="on">auto demo</button><button id="mic">use my mic</button></div>
+    </div>
+  </div>
+  <div id="dash">
+    <div class="cards">
+      <div class="card"><div class="k">CPU Load</div><div class="v" id="m-cpu">--%</div></div>
+      <div class="card"><div class="k">Memory</div><div class="v" id="m-ram">--%</div></div>
+      <div class="card"><div class="k">Thermal</div><div class="v" id="m-temp">--C</div></div>
+      <div class="card"><div class="k">Battery</div><div class="v" id="m-batt">--</div></div>
+    </div>
+    <div class="panel-box">
+      <h3>Tasks</h3>
+      <ul id="task-list"><li>Check local vault notes</li><li>Test webcam & screen scan</li></ul>
+      <div class="row">
+        <input id="task-in" placeholder="Add a task...">
+        <button id="task-add">Add</button>
+      </div>
+    </div>
+    <div class="panel-box">
+      <h3>Briefing & News Feed</h3>
+      <ul id="news-list">
+        <li>Doha local conditions nominal — 38C baseline greeting active.</li>
+        <li>Local-first CPU throttle guard active (num_thread: 2).</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const P={jarvis:{c:[95,212,255],name:'J.A.R.V.I.S.',call:'sir'},friday:{c:[255,172,86],name:'F.R.I.D.A.Y.',call:'boss'}};
+const S={idle:{e:.12,spin:.14,label:'standing by'},listen:{e:.55,spin:.28,label:'listening'},think:{e:.4,spin:1.7,label:'thinking'},speak:{e:.95,spin:.3,label:'speaking'}};
+const CAP={idle:p=>`At your service, ${p.call}.`,listen:()=>'I’m listening.',think:()=>'Working on it…',speak:(p,k)=>k==='jarvis'?`Good evening, ${p.call}. All systems are online.`:`Hey ${p.call}, everything’s running smoothly.`};
+let W=0,H=0,D=1,persona='jarvis',state='idle',col=[...P.jarvis.c],e=.1,spin=.1,ang=0,last=performance.now(),analyser=null,bins=null,level=0,auto=true;
+function fit(){D=Math.min(devicePixelRatio||1,2);const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*D;cv.height=H*D}
+addEventListener('resize',fit);fit();
+const rgba=(c,a)=>`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000,tg=S[state],pc=P[persona].c,rm=RM?.25:1;
+  for(let i=0;i<3;i++)col[i]+=(pc[i]-col[i])*.06;
+  e+=(tg.e-e)*.05;spin+=(tg.spin-spin)*.04;ang+=spin*dt*rm;
+  if(analyser){analyser.getByteFrequencyData(bins);let s=0;for(let i=0;i<24;i++)s+=bins[i];level+=((s/24/255)-level)*.3}
+  let amp=e;
+  if(state==='speak')amp=.55+.45*Math.abs(Math.sin(t*6.3)*Math.sin(t*2.1));
+  if(state==='listen'&&analyser)amp=.12+Math.min(1,level*2.2);
+  const cx=W/2,cy=H/2,R=Math.min(W,H)*.4*(1+.012*Math.sin(t*1.3)*rm);
+  ctx.setTransform(D,0,0,D,0,0);
+  ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgba(4,8,13,.3)';ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  const g=ctx.createRadialGradient(cx,cy,0,cx,cy,R*.5);
+  g.addColorStop(0,rgba(col,.05+.22*amp));g.addColorStop(1,rgba(col,0));
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R*.5,0,7);ctx.fill();
+  const r0=R*.4;
+  ctx.strokeStyle=rgba(col,.35);ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,r0,0,7);ctx.stroke();
+  const N=120;ctx.lineWidth=2;
+  for(let i=0;i<N;i++){
+    const a=i/N*6.2832;let v;
+    if(state==='think'){const d=(((a-ang*3.2)%6.2832)+6.2832)%6.2832;v=Math.exp(-d*1.4)}
+    else v=Math.abs((Math.sin(a*3+t*2.1)+.6*Math.sin(a*5-t*3.3)+.35*Math.sin(a*9+t*4.7))/1.95);
+    const len=R*(.015+.2*v*(state==='think'?.9:amp));
+    ctx.strokeStyle=rgba(col,.25+.7*v);
+    ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0);ctx.lineTo(cx+Math.cos(a)*(r0+len),cy+Math.sin(a)*(r0+len));ctx.stroke();
+  }
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(ang);ctx.setLineDash([1,11]);ctx.lineWidth=2;
+  ctx.strokeStyle=rgba(col,.55);ctx.beginPath();ctx.arc(0,0,R*.64,0,7);ctx.stroke();ctx.restore();
+  ctx.setLineDash([]);ctx.save();ctx.translate(cx,cy);ctx.rotate(-ang*2);ctx.lineWidth=2.5;
+  [[0,1.1],[2.2,3.0],[4.1,5.4]].forEach(([s,f],i)=>{ctx.strokeStyle=rgba(col,.5+.1*i);ctx.beginPath();ctx.arc(0,0,R*.76,s,f);ctx.stroke()});
+  ctx.rotate(ang*4);ctx.fillStyle=rgba(col,.95);ctx.shadowColor=rgba(col,1);ctx.shadowBlur=14;
+  ctx.beginPath();ctx.arc(R*.76,0,3,0,7);ctx.fill();ctx.restore();ctx.shadowBlur=0;
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(ang*.3);ctx.lineWidth=1;
+  for(let i=0;i<72;i++){const a=i/72*6.2832,l=i%6===0?10:4,r1=R*.9;
+    ctx.strokeStyle=rgba(col,i%6===0?.55:.22);ctx.beginPath();ctx.moveTo(Math.cos(a)*r1,Math.sin(a)*r1);ctx.lineTo(Math.cos(a)*(r1+l),Math.sin(a)*(r1+l));ctx.stroke()}
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+function show(customCap){
+  const p=P[persona];$('#name').textContent=p.name;$('#label').textContent=S[state].label;
+  const cap=$('#cap');cap.style.opacity=0;
+  setTimeout(()=>{cap.textContent=customCap||CAP[state](p,persona);cap.style.opacity=1},160);
+  document.documentElement.style.setProperty('--a',`rgb(${p.c.join(',')})`);
+  all('#states button').forEach(b=>b.classList.toggle('on',b.dataset.s===state));
+  all('#personas button').forEach(b=>b.classList.toggle('on',b.dataset.p===persona));
+}
+function setState(s,c){state=s;show(c)}
+function setPersona(p){persona=p;show()}
+function setAuto(v){auto=v;$('#auto').classList.toggle('on',v)}
+all('#states button').forEach(b=>b.onclick=()=>{setAuto(false);setState(b.dataset.s)});
+all('#personas button').forEach(b=>b.onclick=()=>setPersona(b.dataset.p));
+$('#auto').onclick=()=>setAuto(!auto);
+$('#mic').onclick=async()=>{
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ac=new (window.AudioContext||window.webkitAudioContext)(),an=ac.createAnalyser();an.fftSize=256;
+    ac.createMediaStreamSource(st).connect(an);analyser=an;bins=new Uint8Array(an.frequencyBinCount);
+    setAuto(false);setState('listen');$('#mic').textContent='mic on';$('#mic').classList.add('on');
+  }catch(err){$('#mic').textContent='mic unavailable here'}
+};
+$('#task-add').onclick=()=>{
+  const v=$('#task-in').value.trim();if(!v)return;
+  const li=document.createElement('li');li.textContent=v;$('#task-list').appendChild(li);$('#task-in').value='';
+};
+addEventListener('keydown',ev=>{
+  const m={'1':'idle','2':'listen','3':'think','4':'speak'};
+  if(m[ev.key]){setAuto(false);setState(m[ev.key])}
+  else if(ev.key==='j')setPersona('jarvis');else if(ev.key==='f')setPersona('friday');
+});
+const order=['idle','listen','think','speak'];let i=0;
+setInterval(()=>{if(auto){i=(i+1)%4;setState(order[i])}},4200);
+async function pollTelemetry(){
+  try{
+    const r=await fetch('http://127.0.0.1:8765/api/status');
+    if(!r.ok)return;
+    const d=await r.json();
+    if(typeof d.cpu_percent==='number')$('#m-cpu').textContent=d.cpu_percent+'%';
+    if(typeof d.ram_percent==='number')$('#m-ram').textContent=d.ram_percent+'%';
+    $('#m-temp').textContent=(d.temp_c!==null&&d.temp_c!==undefined)?d.temp_c+'C':'OK';
+    if(d.battery)$('#m-batt').textContent=d.battery;
+    if(d.persona&&(d.persona==='jarvis'||d.persona==='friday')&&d.persona!==persona)setPersona(d.persona);
+    if(d.state&&S[d.state]&&!auto&&d.state!==state)setState(d.state,d.caption);
+  }catch(_){}
+}
+setInterval(pollTelemetry,2500);pollTelemetry();
+show();
+</script>
+</body>
+</html>
