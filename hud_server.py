@@ -6,7 +6,7 @@ from config import HUD_FILE, HUD_HOST, HUD_PORT
 SHARED_STATE = {
     "persona": "jarvis",
     "state": "idle",
-    "caption": "Standing by...",
+    "caption": "",
 }
 
 _WINDOW = None
@@ -20,7 +20,7 @@ def set_hud_state(state: str, caption: str = "", persona: str | None = None) -> 
     if _WINDOW is not None:
         try:
             payload = json.dumps(SHARED_STATE)
-            _WINDOW.evaluate_js(f"if (window.updateHud) updateHud({payload});")
+            _WINDOW.evaluate_js(f"if (window.updateHud) window.updateHud({payload});")
         except Exception:
             pass
 
@@ -59,7 +59,6 @@ def start_hud_server_background() -> None:
 
 
 def launch_desktop_hud(assistant_worker) -> None:
-    """Opens the HUD HTML automatically in a native on-screen desktop window."""
     global _WINDOW
     start_hud_server_background()
     try:
@@ -68,8 +67,8 @@ def launch_desktop_hud(assistant_worker) -> None:
         _WINDOW = webview.create_window(
             "S.A.M. HUD",
             url=HUD_FILE.resolve().as_uri(),
-            width=440,
-            height=460,
+            width=480,
+            height=520,
             resizable=True,
             on_top=True,
         )

@@ -1,132 +1,131 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>S.A.M. HUD</title>
 <style>
-  :root {
-    --accent: #00e5ff;
-    --glow: rgba(0, 229, 255, 0.45);
-    --bg: #050a12;
-  }
-  body.friday {
-    --accent: #ff9d00;
-    --glow: rgba(255, 157, 0, 0.45);
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-  body {
-    background: radial-gradient(circle at center, #0b192c 0%, var(--bg) 75%);
-    color: #e6f7ff;
-    font-family: "Segoe UI", Consolas, sans-serif;
-    height: 100vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(0, 229, 255, 0.25);
-  }
-  .top-bar {
-    position: absolute;
-    top: 14px;
-    left: 18px;
-    right: 18px;
-    display: flex;
-    justify-content: space-between;
-    font-size: 12px;
-    letter-spacing: 2px;
-    color: var(--accent);
-    opacity: 0.85;
-  }
-  .orb-wrap {
-    position: relative;
-    width: 210px;
-    height: 210px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .ring {
-    position: absolute;
-    border-radius: 50%;
-    border: 2px solid var(--accent);
-    box-shadow: 0 0 18px var(--glow), inset 0 0 12px var(--glow);
-  }
-  .ring.outer {
-    width: 205px; height: 205px;
-    border-style: dashed;
-    animation: spin 14s linear infinite;
-  }
-  .ring.mid {
-    width: 155px; height: 155px;
-    border-top-color: transparent;
-    border-bottom-color: transparent;
-    animation: spin-rev 7s linear infinite;
-  }
-  .core {
-    width: 96px; height: 96px;
-    border-radius: 50%;
-    background: radial-gradient(circle, #ffffff 0%, var(--accent) 45%, transparent 75%);
-    box-shadow: 0 0 35px var(--glow);
-    transition: transform 0.25s ease, box-shadow 0.25s ease;
-  }
-  body.listen .core { transform: scale(1.16); box-shadow: 0 0 55px var(--accent); }
-  body.think .ring.outer { animation-duration: 2.2s; }
-  body.speak .core { animation: pulse 0.55s ease-in-out infinite alternate; }
-
-  .state-label {
-    margin-top: 22px;
-    font-size: 13px;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    color: var(--accent);
-  }
-  .caption {
-    margin-top: 12px;
-    max-width: 86%;
-    text-align: center;
-    font-size: 15px;
-    line-height: 1.45;
-    min-height: 44px;
-    color: #d8f3ff;
-  }
-  @keyframes spin { 100% { transform: rotate(360deg); } }
-  @keyframes spin-rev { 100% { transform: rotate(-360deg); } }
-  @keyframes pulse { from { transform: scale(0.95); } to { transform: scale(1.22); } }
+:root{color-scheme:dark;--bg:#04080d;--fg:#d8ecf6;--dim:#6f8794;--a:rgb(95,212,255);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:'Rajdhani','Segoe UI',system-ui,sans-serif;font-weight:300;display:flex;flex-direction:column;overflow:hidden}
+#stage{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}
+#name{font-weight:500;font-size:clamp(14px,2.4vw,20px);letter-spacing:.42em;margin-right:-.42em;color:var(--a);transition:color .8s}
+#label{font-size:clamp(12px,1.8vw,15px);color:var(--dim);margin-top:6px;letter-spacing:.12em;transition:opacity .3s}
+#cap{position:absolute;left:0;right:0;bottom:3%;text-align:center;font-size:clamp(15px,2.4vw,20px);padding:0 20px;min-height:1.4em;transition:opacity .3s}
+#bar{display:flex;flex-wrap:wrap;gap:10px 22px;justify-content:center;padding:14px 16px 18px}
+.g{display:flex;gap:6px}
+button{font:inherit;font-weight:500;font-size:14px;color:var(--dim);background:none;border:1px solid rgba(160,200,220,.22);border-radius:999px;padding:6px 16px;cursor:pointer;transition:color .3s,border-color .3s,background .3s}
+button:hover{color:var(--fg)}
+button:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+button.on{color:var(--a);border-color:var(--a);background:rgba(120,190,230,.08)}
 </style>
 </head>
 <body>
-  <div class="top-bar">
-    <span id="persona-tag">S.A.M. // J.A.R.V.I.S.</span>
-    <span id="clock">--:--</span>
+<div id="stage">
+  <canvas id="c" aria-label="Animated assistant HUD"></canvas>
+  <div id="center"><div id="name">J.A.R.V.I.S.</div><div id="label">standing by</div></div>
+  <div id="cap"></div>
+</div>
+<div id="bar">
+  <div class="g" id="states">
+    <button data-s="idle" class="on">standby</button><button data-s="listen">listen</button><button data-s="think">think</button><button data-s="speak">speak</button>
   </div>
-
-  <div class="orb-wrap">
-    <div class="ring outer"></div>
-    <div class="ring mid"></div>
-    <div class="core"></div>
+  <div class="g" id="personas">
+    <button data-p="jarvis" class="on">Jarvis</button><button data-p="friday">Friday</button>
   </div>
-
-  <div class="state-label" id="state-label">ONLINE</div>
-  <div class="caption" id="caption">Standing by...</div>
-
-  <script>
-    function updateHud(data) {
-      if (!data) return;
-      document.body.className = `${data.persona || "jarvis"} ${data.state || "idle"}`;
-      document.getElementById("persona-tag").textContent =
-        `S.A.M. // ${(data.persona || "jarvis").toUpperCase()}`;
-      document.getElementById("state-label").textContent =
-        (data.state || "idle").toUpperCase();
-      if (data.caption !== undefined) {
-        document.getElementById("caption").textContent = data.caption || "Standing by...";
-      }
-    }
-    setInterval(() => {
-      const now = new Date();
-      document.getElementById("clock").textContent =
-        now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    }, 1000);
-  </script>
+  <div class="g"><button id="auto">auto demo</button><button id="mic">use my mic</button></div>
+</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const P={jarvis:{c:[95,212,255],name:'J.A.R.V.I.S.',call:'sir'},friday:{c:[255,172,86],name:'F.R.I.D.A.Y.',call:'boss'}};
+const S={idle:{e:.12,spin:.14,label:'standing by'},listen:{e:.55,spin:.28,label:'listening'},think:{e:.4,spin:1.7,label:'thinking'},speak:{e:.95,spin:.3,label:'speaking'}};
+const CAP={idle:p=>`At your service, ${p.call}.`,listen:()=>'I\u2019m listening.',think:()=>'Working on it\u2026',speak:(p,k)=>k==='jarvis'?`Good evening, ${p.call}. All systems are online.`:`Hey ${p.call}, everything\u2019s running smoothly.`};
+let W=0,H=0,D=1,persona='jarvis',state='idle',customCap=null,col=[...P.jarvis.c],e=.1,spin=.1,ang=0,last=performance.now(),analyser=null,bins=null,level=0,auto=false;
+function fit(){D=Math.min(devicePixelRatio||1,2);const r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*D;cv.height=H*D}
+addEventListener('resize',fit);fit();
+const rgba=(c,a)=>`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000,tg=S[state],pc=P[persona].c,rm=RM?.25:1;
+  for(let i=0;i<3;i++)col[i]+=(pc[i]-col[i])*.06;
+  e+=(tg.e-e)*.05;spin+=(tg.spin-spin)*.04;ang+=spin*dt*rm;
+  if(analyser){analyser.getByteFrequencyData(bins);let s=0;for(let i=0;i<24;i++)s+=bins[i];level+=((s/24/255)-level)*.3}
+  let amp=e;
+  if(state==='speak')amp=.55+.45*Math.abs(Math.sin(t*6.3)*Math.sin(t*2.1));
+  if(state==='listen'&&analyser)amp=.12+Math.min(1,level*2.2);
+  const cx=W/2,cy=H/2,R=Math.min(W,H)*.4*(1+.012*Math.sin(t*1.3)*rm);
+  ctx.setTransform(D,0,0,D,0,0);
+  ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgba(4,8,13,.3)';ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  const g=ctx.createRadialGradient(cx,cy,0,cx,cy,R*.5);
+  g.addColorStop(0,rgba(col,.05+.22*amp));g.addColorStop(1,rgba(col,0));
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R*.5,0,7);ctx.fill();
+  const r0=R*.4;
+  ctx.strokeStyle=rgba(col,.35);ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,r0,0,7);ctx.stroke();
+  const N=120;ctx.lineWidth=2;
+  for(let i=0;i<N;i++){
+    const a=i/N*6.2832;let v;
+    if(state==='think'){const d=(((a-ang*3.2)%6.2832)+6.2832)%6.2832;v=Math.exp(-d*1.4)}
+    else v=Math.abs((Math.sin(a*3+t*2.1)+.6*Math.sin(a*5-t*3.3)+.35*Math.sin(a*9+t*4.7))/1.95);
+    const len=R*(.015+.2*v*(state==='think'?.9:amp));
+    ctx.strokeStyle=rgba(col,.25+.7*v);
+    ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0);ctx.lineTo(cx+Math.cos(a)*(r0+len),cy+Math.sin(a)*(r0+len));ctx.stroke();
+  }
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(ang);ctx.setLineDash([1,11]);ctx.lineWidth=2;
+  ctx.strokeStyle=rgba(col,.55);ctx.beginPath();ctx.arc(0,0,R*.64,0,7);ctx.stroke();ctx.restore();
+  ctx.setLineDash([]);ctx.save();ctx.translate(cx,cy);ctx.rotate(-ang*2);ctx.lineWidth=2.5;
+  [[0,1.1],[2.2,3.0],[4.1,5.4]].forEach(([s,f],i)=>{ctx.strokeStyle=rgba(col,.5+.1*i);ctx.beginPath();ctx.arc(0,0,R*.76,s,f);ctx.stroke()});
+  ctx.rotate(ang*4);ctx.fillStyle=rgba(col,.95);ctx.shadowColor=rgba(col,1);ctx.shadowBlur=14;
+  ctx.beginPath();ctx.arc(R*.76,0,3,0,7);ctx.fill();ctx.restore();ctx.shadowBlur=0;
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(ang*.3);ctx.lineWidth=1;
+  for(let i=0;i<72;i++){const a=i/72*6.2832,l=i%6===0?10:4,r1=R*.9;
+    ctx.strokeStyle=rgba(col,i%6===0?.55:.22);ctx.beginPath();ctx.moveTo(Math.cos(a)*r1,Math.sin(a)*r1);ctx.lineTo(Math.cos(a)*(r1+l),Math.sin(a)*(r1+l));ctx.stroke()}
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+function show(){
+  const p=P[persona]||P.jarvis;
+  $('#name').textContent=p.name;$('#label').textContent=(S[state]||S.idle).label;
+  const cap=$('#cap');cap.style.opacity=0;
+  const nextCap=(customCap!==null&&customCap!=='')?customCap:CAP[state](p,persona);
+  setTimeout(()=>{cap.textContent=nextCap;cap.style.opacity=1},160);
+  document.documentElement.style.setProperty('--a',`rgb(${p.c.join(',')})`);
+  all('#states button').forEach(b=>b.classList.toggle('on',b.dataset.s===state));
+  all('#personas button').forEach(b=>b.classList.toggle('on',b.dataset.p===persona));
+}
+function setState(s,capText){if(S[s])state=s;if(typeof capText==='string')customCap=capText;show()}
+function setPersona(p){if(P[p])persona=p;show()}
+function setAuto(v){auto=v;$('#auto').classList.toggle('on',v)}
+window.updateHud=function(data){
+  if(!data)return;
+  if(data.persona&&P[data.persona])persona=data.persona;
+  if(data.state&&S[data.state])state=data.state;
+  if(typeof data.caption==='string')customCap=data.caption;
+  show();
+};
+all('#states button').forEach(b=>b.onclick=()=>{setAuto(false);customCap=null;setState(b.dataset.s)});
+all('#personas button').forEach(b=>b.onclick=()=>setPersona(b.dataset.p));
+$('#auto').onclick=()=>setAuto(!auto);
+$('#mic').onclick=async()=>{
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ac=new (window.AudioContext||window.webkitAudioContext)(),an=ac.createAnalyser();an.fftSize=256;
+    ac.createMediaStreamSource(st).connect(an);analyser=an;bins=new Uint8Array(an.frequencyBinCount);
+    setAuto(false);customCap=null;setState('listen');$('#mic').textContent='mic on';$('#mic').classList.add('on');
+  }catch(err){$('#mic').textContent='mic unavailable here'}
+};
+addEventListener('keydown',ev=>{
+  const m={'1':'idle','2':'listen','3':'think','4':'speak'};
+  if(m[ev.key]){setAuto(false);customCap=null;setState(m[ev.key])}
+  else if(ev.key==='j')setPersona('jarvis');else if(ev.key==='f')setPersona('friday');
+});
+const order=['idle','listen','think','speak'];let i=0;
+setInterval(()=>{if(auto){customCap=null;i=(i+1)%4;setState(order[i])}},4200);
+show();
+</script>
 </body>
 </html>
