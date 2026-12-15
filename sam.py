@@ -26,6 +26,7 @@ tts_engine = pyttsx3.init()
 tts_lock = threading.Lock()
 CURRENT_PERSONA = "jarvis"
 
+
 def speak(text: str) -> None:
     set_hud_state("speak", text, CURRENT_PERSONA)
     print(f"S.A.M.: {text}")
@@ -35,7 +36,8 @@ def speak(text: str) -> None:
             tts_engine.runAndWait()
         except Exception:
             pass
-    set_hud_state("idle", "", CURRENT_PERSONA)
+    set_hud_state("idle", "Standing by...", CURRENT_PERSONA)
+
 
 def prewarm_models() -> None:
     def _worker():
@@ -56,10 +58,12 @@ def prewarm_models() -> None:
                 pass
     threading.Thread(target=_worker, daemon=True).start()
 
+
 def record_phrase(seconds: float = 4.0, sr: int = 16000) -> np.ndarray:
     audio = sd.rec(int(seconds * sr), samplerate=sr, channels=1, dtype="float32")
     sd.wait()
     return np.squeeze(audio)
+
 
 def transcribe_speech(audio: np.ndarray, sr: int = 16000) -> str:
     rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
@@ -67,7 +71,8 @@ def transcribe_speech(audio: np.ndarray, sr: int = 16000) -> str:
         return ""
     try:
         import speech_recognition as sr_lib
-        import io, wave
+        import io
+        import wave
         buf = io.BytesIO()
         with wave.open(buf, "wb") as wf:
             wf.setnchannels(1)
@@ -82,6 +87,7 @@ def transcribe_speech(audio: np.ndarray, sr: int = 16000) -> str:
         return rec.recognize_google(data).strip()
     except Exception:
         return ""
+
 
 def ask_ollama_chat(user_text: str, low_power: bool = False) -> str:
     recent = get_recent_memory(limit=6)
@@ -121,6 +127,7 @@ def ask_ollama_chat(user_text: str, low_power: bool = False) -> str:
         return (r.json().get("message") or {}).get("content", "").strip() or f"Nothing to report, {honorific}."
     except Exception as exc:
         return f"Local model unavailable, {honorific}: {exc}"
+
 
 def handle_command(raw_text: str) -> str:
     global CURRENT_PERSONA
@@ -174,7 +181,7 @@ def handle_command(raw_text: str) -> str:
     if "riddle" in low:
         return get_riddle()
     if "mood" in low:
-        return f"Checking in, {honorific}Ã¢â‚¬â€how are spirits holding up today? I am operating at steady efficiency."
+        return f"Checking in, {honorific}—how are spirits holding up today? I am operating at steady efficiency."
     if "what did we talk about" in low or "last chat" in low or "memory" in low:
         return f"Recent memory, {honorific}: {last_topic_summary()}"
     if low.startswith("find file ") or low.startswith("search vault ") or ("file " in low and "find" in low):
@@ -191,12 +198,11 @@ def handle_command(raw_text: str) -> str:
 
     return ask_ollama_chat(text, low_power=low_power)
 
-def main() -> None:
-    start_hud_server_background()
+
+def assistant_loop() -> None:
     prewarm_models()
-    diag = run_diagnostic(CURRENT_PERSONA)
-    speak(boot_line(CURRENT_PERSONA, f"CPU {diag['cpu_percent']}%, RAM {diag['ram_percent']}%, Battery {diag['battery']}"))
-    print(f"[STANDBY] Listening silently for '{WAKE_WORD}'... (Ctrl+C to exit)")
+    speak(boot_line(CURRENT_PERSONA))
+    print(f"[STANDBY] Listening silently for '{WAKE_WORD}'... (Close HUD window or Ctrl+C to exit)")
 
     while True:
         try:
@@ -229,6 +235,11 @@ def main() -> None:
         except Exception as exc:
             print(f"[Loop error] {exc}")
             time.sleep(0.5)
+
+
+def main() -> None:
+    launch_desktop_hud(assistant_loop)
+
 
 if __name__ == "__main__":
     main()
