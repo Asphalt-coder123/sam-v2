@@ -303,7 +303,7 @@ def handle_command(raw_text: str) -> str:
             low_power=low_power,
         )
 
-    if "what's on my screen" in low or "whats on my screen" in low or "describe the screen" in low:
+    if any(p in low for p in ("what's on my screen", "whats on my screen", "describe the screen", "what am i looking at", "look at my screen", "see my screen", "read my screen")):
         return analyze_image(
             "Describe what is currently visible on the computer screen concisely.",
             mode="screen",
@@ -321,7 +321,7 @@ def handle_command(raw_text: str) -> str:
     if "riddle" in low:
         return get_riddle()
     if "mood" in low:
-        return f"Checking in, {honorific}Ã¢â‚¬â€how are spirits holding up today? I am operating at steady efficiency."
+        return f"Checking in, {honorific}ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Âhow are spirits holding up today? I am operating at steady efficiency."
     if "what did we talk about" in low or "last chat" in low or "memory" in low:
         return f"Recent memory, {honorific}: {last_topic_summary()}"
     if low.startswith("find file ") or low.startswith("search vault ") or ("file " in low and "find" in low):
