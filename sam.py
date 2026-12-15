@@ -1,18 +1,24 @@
 from datetime import datetime
+import io
 import re
 import threading
 import time
+import wave
 import numpy as np
 import requests
 import sounddevice as sd
-import pyttsx3
+
+try:
+    import winsound
+except Exception:
+    winsound = None
 
 from config import (
     OLLAMA_URL, CHAT_MODEL, OLLAMA_NUM_THREAD, OLLAMA_NUM_CTX,
     OLLAMA_KEEP_ALIVE, MIC_THRESHOLD, WAKE_WORD
 )
 from persona import (
-    boot_line, greeting_line, random_sarcasm, get_joke, get_trivia, get_riddle
+    greeting_line, random_sarcasm, get_joke, get_trivia, get_riddle
 )
 from system_monitor import (
     run_diagnostic, check_thermal_guard, get_battery_info, list_open_windows_or_apps
@@ -20,23 +26,103 @@ from system_monitor import (
 from vision import analyze_image
 from memory_vault import append_memory, get_recent_memory, last_topic_summary, search_vault_and_files
 from voice_lock import verify_voice
-from hud_server import launch_desktop_hud, set_hud_state
+from hud_server import launch_desktop_hud, set_hud_state, show_hud, hide_hud
 
-tts_engine = pyttsx3.init()
-tts_lock = threading.Lock()
 CURRENT_PERSONA = "jarvis"
+BARGE_IN_AUDIO: np.ndarray | None = None
 
 
-def speak(text: str) -> None:
+def play_wake_chime() -> None:
+    """Plays a crisp sci-fi activation chime when 'Hey Sam' is detected."""
+    if winsound is None:
+        return
+    try:
+        winsound.Beep(740, 85)
+        winsound.Beep(1110, 130)
+    except Exception:
+        pass
+
+
+def _create_sapi_voice():
+    try:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        return win32com.client.Dispatch("SAPI.SpVoice")
+    except Exception:
+        return None
+
+
+def speak_interruptible(text: str, sr: int = 16000) -> bool:
+    """
+    Speaks text via Windows SAPI while monitoring the mic.
+    If you speak over S.A.M., stops speech immediately and stores your interrupting audio in BARGE_IN_AUDIO.
+    Returns True if interrupted by your voice, False if finished normally.
+    """
+    global BARGE_IN_AUDIO
+    BARGE_IN_AUDIO = None
     set_hud_state("speak", text, CURRENT_PERSONA)
     print(f"S.A.M.: {text}")
-    with tts_lock:
+
+    voice = _create_sapi_voice()
+    if voice is None:
+        # Fallback if SAPI COM is unavailable
         try:
-            tts_engine.say(text)
-            tts_engine.runAndWait()
+            import pyttsx3
+            eng = pyttsx3.init()
+            eng.say(text)
+            eng.runAndWait()
         except Exception:
             pass
-    set_hud_state("idle", "Standing by...", CURRENT_PERSONA)
+        return False
+
+    # SAPI flags: 1 = SVSFlagsAsync, 2 = SVSFPurgeBeforeSpeak
+    voice.Speak(text, 1 | 2)
+    # Brief grace period so speaker output doesn't self-trigger on the first 0.35s
+    time.sleep(0.35)
+
+    barge_threshold = max(MIC_THRESHOLD * 2.4, 0.022)
+    block_samples = int(0.12 * sr)
+    loud_chunks = 0
+    captured_blocks: list[np.ndarray] = []
+
+    try:
+        with sd.InputStream(samplerate=sr, channels=1, dtype="float32", blocksize=block_samples) as stream:
+            while voice.Status.RunningState == 2:  # 2 = SRSEIsSpeaking
+                chunk, _ = stream.read(block_samples)
+                mono = np.squeeze(chunk)
+                rms = float(np.sqrt(np.mean(np.square(mono)))) if mono.size else 0.0
+                if rms > barge_threshold:
+                    loud_chunks += 1
+                    captured_blocks.append(mono.copy())
+                    if loud_chunks >= 2:
+                        # Interrupt speech immediately!
+                        voice.Speak("", 1 | 2)
+                        print("[INTERRUPTED] Listening to you...")
+                        set_hud_state("listen", "Listening...", CURRENT_PERSONA)
+                        # Record the rest of your interrupting phrase (up to 4.2s, stopping after 1.1s silence)
+                        silent_blocks = 0
+                        max_blocks = int(4.2 / 0.12)
+                        for _ in range(max_blocks):
+                            more, _ = stream.read(block_samples)
+                            m_mono = np.squeeze(more)
+                            captured_blocks.append(m_mono.copy())
+                            m_rms = float(np.sqrt(np.mean(np.square(m_mono)))) if m_mono.size else 0.0
+                            if m_rms < max(MIC_THRESHOLD, 0.008):
+                                silent_blocks += 1
+                                if silent_blocks >= 9:
+                                    break
+                            else:
+                                silent_blocks = 0
+                        BARGE_IN_AUDIO = np.concatenate(captured_blocks)
+                        return True
+                else:
+                    loud_chunks = 0
+                    captured_blocks.clear()
+    except Exception:
+        voice.WaitUntilDone(-1)
+
+    return False
 
 
 def prewarm_models() -> None:
@@ -59,7 +145,35 @@ def prewarm_models() -> None:
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def record_phrase(seconds: float = 4.0, sr: int = 16000) -> np.ndarray:
+def record_smart_phrase(max_seconds: float = 6.5, silence_timeout: float = 1.2, sr: int = 16000) -> np.ndarray:
+    """Listens until you speak and stops automatically 1.2s after you finish."""
+    block_dur = 0.12
+    block_samples = int(block_dur * sr)
+    threshold = max(MIC_THRESHOLD, 0.008)
+    blocks: list[np.ndarray] = []
+    heard_speech = False
+    silent_blocks = 0
+    max_blocks = int(max_seconds / block_dur)
+    silence_limit = int(silence_timeout / block_dur)
+
+    with sd.InputStream(samplerate=sr, channels=1, dtype="float32", blocksize=block_samples) as stream:
+        for _ in range(max_blocks):
+            chunk, _ = stream.read(block_samples)
+            mono = np.squeeze(chunk)
+            blocks.append(mono.copy())
+            rms = float(np.sqrt(np.mean(np.square(mono)))) if mono.size else 0.0
+            if rms >= threshold:
+                heard_speech = True
+                silent_blocks = 0
+            elif heard_speech:
+                silent_blocks += 1
+                if silent_blocks >= silence_limit:
+                    break
+
+    return np.concatenate(blocks) if blocks else np.array([], dtype=np.float32)
+
+
+def record_fixed(seconds: float = 2.6, sr: int = 16000) -> np.ndarray:
     audio = sd.rec(int(seconds * sr), samplerate=sr, channels=1, dtype="float32")
     sd.wait()
     return np.squeeze(audio)
@@ -67,12 +181,10 @@ def record_phrase(seconds: float = 4.0, sr: int = 16000) -> np.ndarray:
 
 def transcribe_speech(audio: np.ndarray, sr: int = 16000) -> str:
     rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
-    if rms < MIC_THRESHOLD:
+    if rms < max(MIC_THRESHOLD * 0.8, 0.006):
         return ""
     try:
         import speech_recognition as sr_lib
-        import io
-        import wave
         buf = io.BytesIO()
         with wave.open(buf, "wb") as wf:
             wf.setnchannels(1)
@@ -101,7 +213,7 @@ def ask_ollama_chat(user_text: str, low_power: bool = False) -> str:
     honorific = "sir" if CURRENT_PERSONA == "jarvis" else "boss"
     style_note = (
         f"You are S.A.M. in {CURRENT_PERSONA.upper()} mode. Address the user as '{honorific}'. "
-        f"Use dry British wit and occasional mild sarcasm when appropriate. Keep replies concise and helpful."
+        f"Use dry British wit and keep spoken replies concise (1 to 3 sentences) so they sound natural aloud."
     )
     messages = [{"role": "system", "content": style_note}]
     if context_lines:
@@ -138,7 +250,7 @@ def handle_command(raw_text: str) -> str:
     thermal_status, thermal_msg = check_thermal_guard(CURRENT_PERSONA)
     low_power = thermal_status in ("warm", "critical")
     if thermal_msg:
-        speak(thermal_msg)
+        speak_interruptible(thermal_msg)
     if thermal_status == "critical" and any(k in low for k in ("diagnostic", "scan", "holding", "screen", "summarise", "summarize")):
         return f"Heavy tasks are paused due to high temperature, {honorific}."
 
@@ -200,41 +312,77 @@ def handle_command(raw_text: str) -> str:
 
 
 def assistant_loop() -> None:
+    global BARGE_IN_AUDIO
     prewarm_models()
-    speak(boot_line(CURRENT_PERSONA))
-    print(f"[STANDBY] Listening silently for '{WAKE_WORD}'... (Close HUD window or Ctrl+C to exit)")
+    hide_hud()
+    print(f"[STANDBY] Silent standby active. Say '{WAKE_WORD}' to summon S.A.M. (Ctrl+C to exit)")
+
+    active_session = False
+    idle_turns = 0
 
     while True:
         try:
-            set_hud_state("idle", "Standing by...", CURRENT_PERSONA)
-            audio = record_phrase(seconds=3.0)
-            heard = transcribe_speech(audio)
-            if WAKE_WORD in heard.lower():
-                ok_voice, sim = verify_voice(audio)
-                if not ok_voice:
-                    print(f"[VOICE LOCK] Rejected voice sample (similarity={sim}).")
-                    continue
-                set_hud_state("listen", "Listening...", CURRENT_PERSONA)
-                cmd_audio = record_phrase(seconds=4.5)
-                ok_cmd, _ = verify_voice(cmd_audio)
-                if not ok_cmd:
-                    speak("Voice lock mismatch. Command ignored.")
-                    continue
+            if not active_session:
+                audio = record_fixed(seconds=2.6)
+                heard = transcribe_speech(audio)
+                if WAKE_WORD in heard.lower():
+                    ok_voice, sim = verify_voice(audio)
+                    if not ok_voice:
+                        print(f"[VOICE LOCK] Rejected voice sample (similarity={sim}).")
+                        continue
+
+                    # Wake sequence: Chime -> Pop up HUD -> Greet -> Enter Listening mode
+                    play_wake_chime()
+                    show_hud()
+                    active_session = True
+                    idle_turns = 0
+                    speak_interruptible(greeting_line(CURRENT_PERSONA))
+            else:
+                if BARGE_IN_AUDIO is not None and BARGE_IN_AUDIO.size > 0:
+                    cmd_audio = BARGE_IN_AUDIO
+                    BARGE_IN_AUDIO = None
+                else:
+                    set_hud_state("listen", "Listening...", CURRENT_PERSONA)
+                    cmd_audio = record_smart_phrase(max_seconds=6.5, silence_timeout=1.2)
+
                 user_text = transcribe_speech(cmd_audio)
                 if not user_text:
+                    idle_turns += 1
+                    if idle_turns >= 3:
+                        # Return to silent standby if nothing is said for 3 cycles
+                        active_session = False
+                        set_hud_state("idle", "Standing by...", CURRENT_PERSONA)
+                        hide_hud()
+                        print(f"[STANDBY] Back to silent standby. Say '{WAKE_WORD}' anytime.")
                     continue
-                print(f"You (heard): {user_text}")
+
+                idle_turns = 0
+                ok_cmd, _ = verify_voice(cmd_audio)
+                if not ok_cmd:
+                    speak_interruptible("Voice lock mismatch. Command ignored.")
+                    continue
+
+                print(f"You: {user_text}")
+                low_cmd = user_text.lower()
+                if any(phrase in low_cmd for phrase in ("go to sleep", "standby", "goodbye", "dismiss", "close hud")):
+                    speak_interruptible("Standing by, sir." if CURRENT_PERSONA == "jarvis" else "Standing by, boss.")
+                    active_session = False
+                    set_hud_state("idle", "Standing by...", CURRENT_PERSONA)
+                    hide_hud()
+                    continue
+
                 append_memory("user", user_text)
                 set_hud_state("think", "Thinking...", CURRENT_PERSONA)
                 answer = handle_command(user_text)
                 append_memory("assistant", answer)
-                speak(answer)
+                speak_interruptible(answer)
+
         except KeyboardInterrupt:
             print("\nShutting down S.A.M. cleanly.")
             break
         except Exception as exc:
             print(f"[Loop error] {exc}")
-            time.sleep(0.5)
+            time.sleep(0.4)
 
 
 def main() -> None:

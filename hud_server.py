@@ -13,6 +13,7 @@ SHARED_STATE = {
 }
 
 _WINDOW = None
+_HUD_HWND = 0
 
 
 def set_hud_state(state: str, caption: str = "", persona: str | None = None) -> None:
@@ -28,8 +29,37 @@ def set_hud_state(state: str, caption: str = "", persona: str | None = None) -> 
             pass
 
 
+def show_hud() -> None:
+    """Reveals the desktop HUD window behind open apps."""
+    if _WINDOW is not None:
+        try:
+            _WINDOW.show()
+        except Exception:
+            pass
+    if _HUD_HWND:
+        try:
+            ctypes.windll.user32.ShowWindow(_HUD_HWND, 8)  # SW_SHOWNA (show without stealing focus)
+        except Exception:
+            pass
+
+
+def hide_hud() -> None:
+    """Hides the desktop HUD back to standby."""
+    if _WINDOW is not None:
+        try:
+            _WINDOW.hide()
+        except Exception:
+            pass
+    if _HUD_HWND:
+        try:
+            ctypes.windll.user32.ShowWindow(_HUD_HWND, 0)  # SW_HIDE
+        except Exception:
+            pass
+
+
 def _attach_behind_windows_on_desktop(title: str = "S.A.M. HUD") -> None:
-    """Moves the HUD window onto the Windows desktop WorkerW layer behind open windows."""
+    """Attaches the HUD window to Windows WorkerW desktop layer behind open windows."""
+    global _HUD_HWND
     try:
         user32 = ctypes.windll.user32
         EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -38,7 +68,6 @@ def _attach_behind_windows_on_desktop(title: str = "S.A.M. HUD") -> None:
         if not progman:
             return
 
-        # Spawn WorkerW behind icons on Windows 10/11
         result = ctypes.c_ulonglong(0)
         user32.SendMessageTimeoutW(progman, 0x052C, 0x0000000D, 0x00000001, 0x0000, 1000, ctypes.byref(result))
 
@@ -57,7 +86,7 @@ def _attach_behind_windows_on_desktop(title: str = "S.A.M. HUD") -> None:
         parent_hwnd = workerw_target if workerw_target else progman
 
         hud_hwnd = 0
-        for _ in range(40):
+        for _ in range(50):
             hud_hwnd = user32.FindWindowW(None, title)
             if hud_hwnd:
                 break
@@ -66,7 +95,8 @@ def _attach_behind_windows_on_desktop(title: str = "S.A.M. HUD") -> None:
         if not hud_hwnd:
             return
 
-        # Strip window frame/titlebar/taskbar clutter so it sits cleanly on desktop
+        _HUD_HWND = hud_hwnd
+
         GWL_STYLE = -16
         GWL_EXSTYLE = -20
         WS_CAPTION = 0x00C00000
@@ -91,10 +121,9 @@ def _attach_behind_windows_on_desktop(title: str = "S.A.M. HUD") -> None:
 
         screen_w = user32.GetSystemMetrics(0)
         screen_h = user32.GetSystemMetrics(1)
-        SWP_NOZORDER = 0x0004
-        SWP_NOACTIVATE = 0x0010
-        SWP_SHOWWINDOW = 0x0040
-        user32.SetWindowPos(hud_hwnd, 0, 0, 0, screen_w, screen_h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW)
+        user32.SetWindowPos(hud_hwnd, 0, 0, 0, screen_w, screen_h, 0x0004 | 0x0010)
+        # Keep hidden until wake word triggers
+        user32.ShowWindow(hud_hwnd, 0)
     except Exception as exc:
         print(f"[HUD] Desktop layer attach skipped ({exc})")
 
@@ -143,10 +172,11 @@ def launch_desktop_hud(assistant_worker) -> None:
             url=HUD_FILE.resolve().as_uri(),
             frameless=True,
             easy_drag=False,
+            hidden=True,
         )
 
         def _on_loaded():
-            threading.Thread(target=_attach_behind_windows_on_desktop, daemon=True).start()
+            _attach_behind_windows_on_desktop()
             threading.Thread(target=assistant_worker, daemon=True).start()
 
         webview.start(_on_loaded)

@@ -36,8 +36,8 @@ def greeting_line(persona: str = "jarvis", hour: int | None = None, battery_pct:
     h = datetime.now().hour if hour is None else hour
     period = _time_period(h)
     if persona == "jarvis":
-        return f"Hi sir, {period}."
-    return f"Hey boss, {period}."
+        return f"Hi sir, {period}. How are you? How may I help you today?"
+    return f"Hey boss, {period}. How are you doing? How can I help you today?"
 
 def boot_line(persona: str = "jarvis", status_summary: str = "") -> str:
     return greeting_line(persona)
