@@ -1,7 +1,7 @@
-﻿from pathlib import Path
+from pathlib import Path
 import os
 
-BASE_DIR = Path(file).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent
 VAULT_DIR = BASE_DIR / "vault"
 DATA_DIR = BASE_DIR / "data"
 HUD_FILE = BASE_DIR / "hud" / "sam_hud.html"
