@@ -1,3 +1,4 @@
+from datetime import datetime
 import random
 
 JOKES = [
@@ -24,25 +25,22 @@ SARCASM_LINES = [
     "I see we are choosing the scenic route to logic today, sir."
 ]
 
-def greeting_line(persona: str = "jarvis", hour: int = 16, battery_pct: int | None = None, temp_c: str = "38") -> str:
-    honorific = "sir" if persona == "jarvis" else "boss"
+def _time_period(hour: int) -> str:
     if hour < 12:
-        period = "Good morning"
+        return "good morning"
     elif hour < 17:
-        period = "Good afternoon"
-    else:
-        period = "Good evening"
+        return "good afternoon"
+    return "good evening"
 
-    batt_part = f" Battery is at {battery_pct}%." if battery_pct is not None else ""
+def greeting_line(persona: str = "jarvis", hour: int | None = None, battery_pct: int | None = None, temp_c: str = "38") -> str:
+    h = datetime.now().hour if hour is None else hour
+    period = _time_period(h)
     if persona == "jarvis":
-        return f"{period}, {honorific}. Welcome back. It's {temp_c} degrees in Doha, as usual.{batt_part}"
-    return f"{period}, {honorific}. Doha is sitting at {temp_c} degrees as usual.{batt_part} Ready when you are."
+        return f"Hi sir, {period}."
+    return f"Hey boss, {period}."
 
-def boot_line(persona: str = "jarvis", status_summary: str = "CPU nominal, Ollama warm, vault indexed") -> str:
-    honorific = "sir" if persona == "jarvis" else "boss"
-    if persona == "jarvis":
-        return f"Good evening, {honorific}. All systems online. Status: {status_summary}."
-    return f"All systems online, {honorific}. Status: {status_summary}."
+def boot_line(persona: str = "jarvis", status_summary: str = "") -> str:
+    return greeting_line(persona)
 
 def random_sarcasm(persona: str = "jarvis") -> str:
     line = random.choice(SARCASM_LINES)

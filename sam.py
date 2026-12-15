@@ -20,7 +20,7 @@ from system_monitor import (
 from vision import analyze_image
 from memory_vault import append_memory, get_recent_memory, last_topic_summary, search_vault_and_files
 from voice_lock import verify_voice
-from hud_server import start_hud_server_background, set_hud_state
+from hud_server import launch_desktop_hud, set_hud_state
 
 tts_engine = pyttsx3.init()
 tts_lock = threading.Lock()
@@ -174,7 +174,7 @@ def handle_command(raw_text: str) -> str:
     if "riddle" in low:
         return get_riddle()
     if "mood" in low:
-        return f"Checking in, {honorific}—how are spirits holding up today? I am operating at steady efficiency."
+        return f"Checking in, {honorific}â€”how are spirits holding up today? I am operating at steady efficiency."
     if "what did we talk about" in low or "last chat" in low or "memory" in low:
         return f"Recent memory, {honorific}: {last_topic_summary()}"
     if low.startswith("find file ") or low.startswith("search vault ") or ("file " in low and "find" in low):
